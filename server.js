@@ -12,7 +12,7 @@ app.use(express.json({ limit: '10mb' }));
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 500 }));
 
 app.get('/', (req, res) => {
-  res.json({ service: 'BUC Financial Network', status: 'online', phase: 2, time: new Date().toISOString() });
+  res.json({ service: 'BUC Financial Network', status: 'online', phase: 3, time: new Date().toISOString() });
 });
 
 app.get('/health', async (req, res) => {
@@ -29,6 +29,9 @@ app.use('/api/users', require('./routes/users.routes'));
 app.use('/api/payment-accounts', require('./routes/payment_accounts.routes'));
 app.use('/api/fees', require('./routes/fees.routes'));
 app.use('/api/accounts', require('./routes/accounts_ledger.routes'));
+app.use('/api/float', require('./routes/float.routes'));
+app.use('/api/txn', require('./routes/txn.routes'));
+app.use('/api/statements', require('./routes/statement.routes'));
 
 app.use((err, req, res, next) => {
   console.error('[ERR]', err);

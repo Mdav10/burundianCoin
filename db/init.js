@@ -7,14 +7,10 @@ require('dotenv').config();
 async function run() {
   try {
     console.log('[INIT] Applying schema...');
-    const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
-    await pool.query(schema);
+    await pool.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+    await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v2.sql'), 'utf8'));
+    await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v3.sql'), 'utf8'));
 
-    // Patch v2 (safe to run multiple times)
-    const patch = fs.readFileSync(path.join(__dirname, 'patch_v2.sql'), 'utf8');
-    await pool.query(patch);
-
-    // Owner
     const passwordHash = await bcrypt.hash(process.env.OWNER_PASSWORD, 10);
     const ownerRes = await pool.query(
       `INSERT INTO users (role, username, full_name, password_hash)
@@ -25,7 +21,6 @@ async function run() {
     );
     const ownerId = ownerRes.rows[0].id;
 
-    // System Accounts
     const sysAccounts = [
       ['BUC_BANK_BIF', 'BUC Bank Account (BIF)', 'asset', 'BIF'],
       ['OWNER_REVENUE_BUC', 'Owner Revenue (BUC)', 'revenue', 'BUC'],
@@ -40,7 +35,6 @@ async function run() {
       );
     }
 
-    // Default Fees (including float_purchase)
     const fees = [
       ['deposit', 100, 60, 40],
       ['withdraw', 200, 60, 40],
@@ -60,7 +54,6 @@ async function run() {
       }
     }
 
-    // Reward settings
     const rs = await pool.query('SELECT 1 FROM reward_settings LIMIT 1');
     if (rs.rowCount === 0) {
       await pool.query(
@@ -72,6 +65,10 @@ async function run() {
 
     await pool.query(
       `INSERT INTO system_config (key, value) VALUES ('parity_rate','1')
+       ON CONFLICT (key) DO NOTHING`
+    );
+    await pool.query(
+      `INSERT INTO system_config (key, value) VALUES ('float_purchase_fee_percentage','4')
        ON CONFLICT (key) DO NOTHING`
     );
 
