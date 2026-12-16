@@ -10,6 +10,7 @@ async function run() {
     await pool.query(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
     await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v2.sql'), 'utf8'));
     await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v3.sql'), 'utf8'));
+    await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v4.sql'), 'utf8'));
 
     const passwordHash = await bcrypt.hash(process.env.OWNER_PASSWORD, 10);
     const ownerRes = await pool.query(
@@ -63,14 +64,8 @@ async function run() {
       );
     }
 
-    await pool.query(
-      `INSERT INTO system_config (key, value) VALUES ('parity_rate','1')
-       ON CONFLICT (key) DO NOTHING`
-    );
-    await pool.query(
-      `INSERT INTO system_config (key, value) VALUES ('float_purchase_fee_percentage','4')
-       ON CONFLICT (key) DO NOTHING`
-    );
+    await pool.query(`INSERT INTO system_config (key, value) VALUES ('parity_rate','1') ON CONFLICT (key) DO NOTHING`);
+    await pool.query(`INSERT INTO system_config (key, value) VALUES ('float_purchase_fee_percentage','4') ON CONFLICT (key) DO NOTHING`);
 
     console.log('[INIT] Complete. Owner:', process.env.OWNER_USERNAME);
     process.exit(0);
