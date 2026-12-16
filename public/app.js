@@ -6,9 +6,7 @@ const API = '/api';
 let token = localStorage.getItem('buc_token') || null;
 let currentUser = JSON.parse(localStorage.getItem('buc_user') || 'null');
 
-// -------- Utilities --------
 function $(sel) { return document.querySelector(sel); }
-function $all(sel) { return document.querySelectorAll(sel); }
 
 function showToast(msg, isErr = false) {
   const t = $('#toast');
@@ -180,7 +178,7 @@ async function renderOwnerTab(tab) {
       <div class="section-title">Pending Float Requests (${pending.length})</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Ref</th><th>Agent</th><th>Amount BIF</th><th>Fee</th><th>Float BUC</th><th>Payment Ref</th><th>Created</th><th>Actions</th></tr></thead>
+          <thead><tr><th>Ref</th><th>Agent</th><th>Amount BIF</th><th>Fee</th><th>Float BUC</th><th>Payment Ref</th><th>Proof</th><th>Created</th><th>Actions</th></tr></thead>
           <tbody>
             ${pending.map(f => `
               <tr>
@@ -190,19 +188,20 @@ async function renderOwnerTab(tab) {
                 <td>${fmt(f.fee_bif)} (${f.fee_percentage}%)</td>
                 <td><b>${fmt(f.float_buc)}</b></td>
                 <td class="mono">${f.payment_reference}</td>
+                <td>${f.proof_url ? `<a href="${f.proof_url}" target="_blank"><img src="${f.proof_url}" class="proof-thumb"/></a>` : 'No proof'}</td>
                 <td class="mono">${fmtDate(f.created_at)}</td>
                 <td>
                   <button class="btn-sm" onclick="approveFloat('${f.id}')">Approve</button>
                   <button class="btn-sm reject" onclick="rejectFloat('${f.id}')">Reject</button>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="8">No pending requests</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="9">No pending requests</td></tr>'}
           </tbody>
         </table>
       </div>
       <div class="section-title">Processed</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Ref</th><th>Agent</th><th>Amount</th><th>Float</th><th>Status</th><th>Reason</th><th>Reviewed</th></tr></thead>
+          <thead><tr><th>Ref</th><th>Agent</th><th>Amount</th><th>Float</th><th>Proof</th><th>Status</th><th>Reason</th><th>Reviewed</th></tr></thead>
           <tbody>
             ${others.map(f => `
               <tr>
@@ -210,10 +209,11 @@ async function renderOwnerTab(tab) {
                 <td>${f.agent_name}</td>
                 <td>${fmt(f.amount_bif)} BIF</td>
                 <td>${fmt(f.float_buc)} BUC</td>
+                <td>${f.proof_url ? `<a href="${f.proof_url}" target="_blank"><img src="${f.proof_url}" class="proof-thumb"/></a>` : '-'}</td>
                 <td>${badge(f.status)}</td>
                 <td>${f.rejection_reason || '-'}</td>
                 <td class="mono">${fmtDate(f.reviewed_at)}</td>
-              </tr>`).join('') || '<tr><td colspan="7">None</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="8">None</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -284,7 +284,7 @@ async function renderOwnerTab(tab) {
       <div class="section-title">Users</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Role</th><th>Name</th><th>Username</th><th>Phone</th><th>Code</th><th>Status</th></tr></thead>
+          <thead><tr><th>Role</th><th>Name</th><th>Username</th><th>Phone</th><th>Code</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="users-tbody"></tbody>
         </table>
       </div>
@@ -298,6 +298,12 @@ async function renderOwnerTab(tab) {
         <td>${u.phone || '-'}</td>
         <td class="mono">${u.agent_code || u.customer_code || '-'}</td>
         <td>${badge(u.status)}</td>
+        <td>
+          ${u.role !== 'owner' ? `
+            <button class="btn-sm info" onclick="editUser('${u.id}')">Edit</button>
+            <button class="btn-sm reject" onclick="deleteUser('${u.id}')">Delete</button>
+          ` : '-'}
+        </td>
       </tr>`).join('');
   } else if (tab === 'payaccounts') {
     c.innerHTML = `
@@ -442,6 +448,26 @@ window.createUser = async () => {
   try { await api('/users', 'POST', body); showToast('User created'); renderContent(); }
   catch (e) { showToast(e.message, true); }
 };
+window.editUser = async (id) => {
+  const full_name = prompt('Full name:');
+  const phone = prompt('Phone (leave blank to clear):');
+  const status = prompt('Status (active / suspended / closed):');
+  const new_password = prompt('New password (leave blank to keep):');
+  const new_pin = prompt('New PIN (leave blank to keep):');
+  const body = {};
+  if (full_name) body.full_name = full_name;
+  if (phone !== null) body.phone = phone;
+  if (status) body.status = status;
+  if (new_password) body.new_password = new_password;
+  if (new_pin) body.new_pin = new_pin;
+  try { await api(`/users/${id}`, 'PATCH', body); showToast('User updated'); renderContent(); }
+  catch (e) { showToast(e.message, true); }
+};
+window.deleteUser = async (id) => {
+  if (!confirm('Delete this user? This cannot be undone.')) return;
+  try { await api(`/users/${id}`, 'DELETE'); showToast('User deleted'); renderContent(); }
+  catch (e) { showToast(e.message, true); }
+};
 window.createPaymentAccount = async () => {
   const body = {
     account_type: $('#pa-type').value,
@@ -539,7 +565,7 @@ async function renderAgentTab(tab) {
           ${active.map(a => `<option value="${a.id}">${a.account_name} - ${a.account_number} (${a.account_type})</option>`).join('')}
         </select>
         <label>Payment Reference (from your bank/MoMo)</label><input id="bf-ref" />
-        <label>Proof URL (optional)</label><input id="bf-proof" />
+        <label>Payment Proof Photo (required)</label><input id="bf-proof-file" type="file" accept="image/*" />
         <button onclick="submitFloat()">Submit Float Request</button>
       </div>
     `;
@@ -549,7 +575,7 @@ async function renderAgentTab(tab) {
       <div class="section-title">My Float Requests</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Ref</th><th>Amount BIF</th><th>Fee</th><th>Float BUC</th><th>Status</th><th>Reason</th><th>Created</th></tr></thead>
+          <thead><tr><th>Ref</th><th>Amount BIF</th><th>Fee</th><th>Float BUC</th><th>Proof</th><th>Status</th><th>Reason</th><th>Created</th></tr></thead>
           <tbody>
             ${list.map(f => `
               <tr>
@@ -557,10 +583,11 @@ async function renderAgentTab(tab) {
                 <td>${fmt(f.amount_bif)}</td>
                 <td>${fmt(f.fee_bif)}</td>
                 <td>${fmt(f.float_buc)}</td>
+                <td>${f.proof_url ? `<a href="${f.proof_url}" target="_blank"><img src="${f.proof_url}" class="proof-thumb"/></a>` : '-'}</td>
                 <td>${badge(f.status)}</td>
                 <td>${f.rejection_reason || '-'}</td>
                 <td class="mono">${fmtDate(f.created_at)}</td>
-              </tr>`).join('') || '<tr><td colspan="7">No requests</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="8">No requests</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -631,14 +658,34 @@ async function renderAgentTab(tab) {
 
 // Agent actions
 window.submitFloat = async () => {
-  const body = {
-    amount_bif: Number($('#bf-amount').value),
-    payment_account_id: $('#bf-account').value,
-    payment_reference: $('#bf-ref').value,
-    proof_url: $('#bf-proof').value
-  };
-  try { await api('/float/requests', 'POST', body); showToast('Submitted'); activeTab = 'myfloat'; renderTabs(); renderContent(); }
-  catch (e) { showToast(e.message, true); }
+  try {
+    const fileInput = $('#bf-proof-file');
+    if (!fileInput.files || !fileInput.files[0]) {
+      return showToast('Payment proof photo is required', true);
+    }
+    const formData = new FormData();
+    formData.append('proof', fileInput.files[0]);
+
+    const uploadRes = await fetch(API + '/float/upload-proof', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+      body: formData
+    });
+    const uploadData = await uploadRes.json();
+    if (!uploadRes.ok) throw new Error(uploadData.error || 'Upload failed');
+
+    const body = {
+      amount_bif: Number($('#bf-amount').value),
+      payment_account_id: $('#bf-account').value,
+      payment_reference: $('#bf-ref').value,
+      proof_url: uploadData.proof_url
+    };
+    await api('/float/requests', 'POST', body);
+    showToast('Submitted');
+    activeTab = 'myfloat';
+    renderTabs();
+    renderContent();
+  } catch (e) { showToast(e.message, true); }
 };
 window.doDeposit = async () => {
   const body = { customer_id: $('#dep-cust').value, amount_bif: Number($('#dep-amount').value), pin: $('#dep-pin').value };

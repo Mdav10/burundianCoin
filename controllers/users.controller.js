@@ -17,7 +17,6 @@ async function createUser(req, res) {
     const password_hash = await bcrypt.hash(password, 10);
     const pin_hash = pin ? await bcrypt.hash(String(pin), 10) : null;
 
-    // Convert empty strings to null to avoid unique constraint collisions
     const cleanUsername = username && username.trim() ? username.trim() : null;
     const cleanPhone = phone && phone.trim() ? phone.trim() : null;
     const cleanEmail = email && email.trim() ? email.trim() : null;
@@ -105,6 +104,80 @@ async function getUser(req, res) {
   } catch (e) { res.status(500).json({ error: 'Failed' }); }
 }
 
+async function updateUser(req, res) {
+  try {
+    const { full_name, phone, email, username, status, new_password, new_pin } = req.body;
+    const old = await pool.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
+    if (old.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    if (old.rows[0].role === 'owner') return res.status(403).json({ error: 'Cannot edit owner' });
+
+    const cleanPhone = phone !== undefined ? (phone && phone.trim() ? phone.trim() : null) : old.rows[0].phone;
+    const cleanEmail = email !== undefined ? (email && email.trim() ? email.trim() : null) : old.rows[0].email;
+    const cleanUsername = username !== undefined ? (username && username.trim() ? username.trim() : null) : old.rows[0].username;
+
+    let password_hash = old.rows[0].password_hash;
+    if (new_password) password_hash = await bcrypt.hash(new_password, 10);
+
+    let pin_hash = old.rows[0].pin_hash;
+    if (new_pin) pin_hash = await bcrypt.hash(String(new_pin), 10);
+
+    const r = await pool.query(
+      `UPDATE users SET full_name=COALESCE($1,full_name),
+       phone=$2, email=$3, username=$4,
+       status=COALESCE($5,status), password_hash=$6, pin_hash=$7,
+       updated_at=NOW() WHERE id=$8
+       RETURNING id, role, username, full_name, phone, email, status, agent_code, customer_code`,
+      [full_name || null, cleanPhone, cleanEmail, cleanUsername, status || null, password_hash, pin_hash, req.params.id]
+    );
+
+    await logAudit({ userId: req.user.id, action: 'UPDATE_USER', entityType: 'user', entityId: req.params.id, oldValue: old.rows[0], newValue: r.rows[0], ip: req.ip });
+    res.json(r.rows[0]);
+  } catch (e) {
+    console.error(e);
+    if (e.code === '23505') return res.status(409).json({ error: 'Duplicate username, phone, or email' });
+    res.status(500).json({ error: 'Failed to update user' });
+  }
+}
+
+async function deleteUser(req, res) {
+  const client = await pool.connect();
+  try {
+    const old = await client.query('SELECT * FROM users WHERE id=$1', [req.params.id]);
+    if (old.rowCount === 0) return res.status(404).json({ error: 'Not found' });
+    if (old.rows[0].role === 'owner') return res.status(403).json({ error: 'Cannot delete owner' });
+
+    await client.query('BEGIN');
+
+    // Check if user has any account balance
+    const accts = await client.query('SELECT SUM(ABS(balance))::numeric AS total FROM accounts WHERE owner_id=$1', [req.params.id]);
+    const total = Number(accts.rows[0].total || 0);
+    if (total > 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Cannot delete user with non-zero account balances. Set status to closed instead.' });
+    }
+
+    // Delete dependent records safely (keep ledger/transactions history)
+    await client.query('UPDATE transactions SET customer_id=NULL WHERE customer_id=$1', [req.params.id]);
+    await client.query('UPDATE transactions SET agent_id=NULL WHERE agent_id=$1', [req.params.id]);
+    await client.query('UPDATE transactions SET initiated_by=NULL WHERE initiated_by=$1', [req.params.id]);
+    await client.query('UPDATE audit_log SET user_id=NULL WHERE user_id=$1', [req.params.id]);
+    await client.query('DELETE FROM float_purchase_requests WHERE agent_id=$1', [req.params.id]);
+    await client.query('DELETE FROM reward_requests WHERE customer_id=$1', [req.params.id]);
+    await client.query('DELETE FROM accounts WHERE owner_id=$1', [req.params.id]);
+    await client.query('UPDATE users SET created_by=NULL WHERE created_by=$1', [req.params.id]);
+
+    const r = await client.query('DELETE FROM users WHERE id=$1 RETURNING id', [req.params.id]);
+
+    await client.query('COMMIT');
+    await logAudit({ userId: req.user.id, action: 'DELETE_USER', entityType: 'user', entityId: req.params.id, oldValue: { full_name: old.rows[0].full_name, role: old.rows[0].role }, ip: req.ip });
+    res.json({ message: 'User deleted', id: r.rows[0].id });
+  } catch (e) {
+    await client.query('ROLLBACK');
+    console.error(e);
+    res.status(500).json({ error: 'Failed to delete user' });
+  } finally { client.release(); }
+}
+
 async function updateUserStatus(req, res) {
   try {
     const { status } = req.body;
@@ -119,4 +192,4 @@ async function updateUserStatus(req, res) {
   } catch (e) { res.status(500).json({ error: 'Failed' }); }
 }
 
-module.exports = { createUser, listUsers, getUser, updateUserStatus };
+module.exports = { createUser, listUsers, getUser, updateUser, deleteUser, updateUserStatus };

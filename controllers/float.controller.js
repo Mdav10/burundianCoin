@@ -9,6 +9,7 @@ async function createFloatRequest(req, res) {
     const amt = Number(amount_bif);
     if (!(amt > 0)) return res.status(400).json({ error: 'amount_bif must be > 0' });
     if (!payment_reference) return res.status(400).json({ error: 'payment_reference required' });
+    if (!proof_url) return res.status(400).json({ error: 'Payment proof photo is required' });
 
     let feePct = 0;
     const f = await pool.query(
@@ -28,7 +29,7 @@ async function createFloatRequest(req, res) {
       `INSERT INTO float_purchase_requests
        (request_ref, agent_id, amount_bif, fee_percentage, fee_bif, float_buc, payment_account_id, payment_reference, proof_url)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [ref, req.user.id, amt, feePct, fee_bif, float_buc, payment_account_id || null, payment_reference, proof_url || null]
+      [ref, req.user.id, amt, feePct, fee_bif, float_buc, payment_account_id || null, payment_reference, proof_url]
     );
 
     await logAudit({ userId: req.user.id, action: 'CREATE_FLOAT_REQUEST', entityType: 'float_request', entityId: r.rows[0].id, newValue: r.rows[0], ip: req.ip });

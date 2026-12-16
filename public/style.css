@@ -22,8 +22,9 @@ html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe
 /* LOGIN */
 #login-view.active { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }
 .login-box { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 32px 24px; text-align: center; }
-.logo-circle { width: 78px; height: 78px; margin: 0 auto 14px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, var(--gold-2), var(--gold)); color: var(--navy); font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 22px; letter-spacing: 2px; }
+.logo-circle { width: 82px; height: 82px; margin: 0 auto 14px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, var(--gold-2), var(--gold)); color: var(--navy); font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 22px; letter-spacing: 2px; box-shadow: 0 0 0 4px rgba(212,175,55,.15); }
 .login-box h1 { font-size: 20px; margin: 0 0 4px; }
+.logo-tagline { color: var(--gold-2); font-size: 12px; font-weight: 600; letter-spacing: .5px; margin: 0 0 6px; text-transform: uppercase; }
 .subtitle { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
 .login-box input { width: 100%; padding: 12px 14px; margin-bottom: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 15px; }
 .login-box button { width: 100%; padding: 12px; background: linear-gradient(90deg, var(--gold), var(--gold-2)); color: var(--navy); font-weight: 700; border: none; border-radius: 10px; cursor: pointer; font-size: 15px; }
@@ -31,10 +32,12 @@ html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe
 .error { color: var(--err); font-size: 13px; margin-top: 8px; min-height: 18px; }
 
 /* TOPBAR */
-.topbar { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; background: var(--navy); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; background: var(--navy); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-badge { background: linear-gradient(135deg, var(--gold), var(--gold-2)); color: var(--navy); padding: 6px 10px; border-radius: 8px; font-weight: 800; letter-spacing: 2px; }
-.brand-user { color: var(--muted); font-size: 13px; }
+.brand-text { line-height: 1.2; }
+.brand-title { font-size: 11px; color: var(--gold-2); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+.brand-user { color: var(--muted); font-size: 12px; }
 .btn-secondary { background: transparent; color: var(--text); border: 1px solid var(--border); padding: 8px 14px; border-radius: 8px; cursor: pointer; }
 .btn-secondary:hover { background: var(--navy-2); }
 
@@ -77,9 +80,10 @@ td.mono { font-family: ui-monospace, monospace; font-size: 12px; color: var(--mu
 .badge.warn { background: rgba(245,158,11,.15); color: var(--warn); }
 .badge.info { background: rgba(143,164,192,.15); color: var(--muted); }
 
-/* ACTION BUTTONS IN TABLES */
+/* ACTION BUTTONS */
 .btn-sm { background: var(--gold); color: var(--navy); border: none; padding: 6px 10px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; margin-right: 4px; }
 .btn-sm.reject { background: var(--err); color: #fff; }
+.btn-sm.info { background: var(--navy-2); color: var(--text); border: 1px solid var(--border); }
 .btn-sm:hover { filter: brightness(1.05); }
 
 /* TOAST */
@@ -90,6 +94,9 @@ td.mono { font-family: ui-monospace, monospace; font-size: 12px; color: var(--mu
 /* PROGRESS BAR */
 .progress-bar { height: 10px; background: var(--bg); border-radius: 6px; overflow: hidden; margin-top: 8px; }
 .progress-bar > div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--gold-2)); transition: width .3s; }
+
+/* PROOF IMAGE */
+.proof-thumb { max-width: 80px; border-radius: 6px; border: 1px solid var(--border); cursor: pointer; }
 
 /* MISC */
 .kv { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 13px; }
