@@ -6,11 +6,15 @@ require('dotenv').config();
 
 async function run() {
   try {
-    console.log('[INIT] Running schema...');
+    console.log('[INIT] Applying schema...');
     const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
     await pool.query(schema);
 
-    // 1. Owner
+    // Patch v2 (safe to run multiple times)
+    const patch = fs.readFileSync(path.join(__dirname, 'patch_v2.sql'), 'utf8');
+    await pool.query(patch);
+
+    // Owner
     const passwordHash = await bcrypt.hash(process.env.OWNER_PASSWORD, 10);
     const ownerRes = await pool.query(
       `INSERT INTO users (role, username, full_name, password_hash)
@@ -20,9 +24,8 @@ async function run() {
       [process.env.OWNER_USERNAME, passwordHash]
     );
     const ownerId = ownerRes.rows[0].id;
-    console.log('[INIT] Owner ready:', process.env.OWNER_USERNAME);
 
-    // 2. System Accounts
+    // System Accounts
     const sysAccounts = [
       ['BUC_BANK_BIF', 'BUC Bank Account (BIF)', 'asset', 'BIF'],
       ['OWNER_REVENUE_BUC', 'Owner Revenue (BUC)', 'revenue', 'BUC'],
@@ -37,13 +40,14 @@ async function run() {
       );
     }
 
-    // 3. Default Fees
+    // Default Fees (including float_purchase)
     const fees = [
       ['deposit', 100, 60, 40],
       ['withdraw', 200, 60, 40],
       ['transfer_agent', 50, 60, 40],
       ['transfer_customer', 50, 100, 0],
       ['payment', 30, 50, 50],
+      ['float_purchase', 0, 100, 0],
     ];
     for (const [s, amt, op, ap] of fees) {
       const ex = await pool.query('SELECT 1 FROM fees WHERE service_type=$1 LIMIT 1', [s]);
@@ -56,7 +60,7 @@ async function run() {
       }
     }
 
-    // 4. Reward Settings
+    // Reward settings
     const rs = await pool.query('SELECT 1 FROM reward_settings LIMIT 1');
     if (rs.rowCount === 0) {
       await pool.query(
@@ -66,16 +70,15 @@ async function run() {
       );
     }
 
-    // 5. System Config
     await pool.query(
       `INSERT INTO system_config (key, value) VALUES ('parity_rate','1')
        ON CONFLICT (key) DO NOTHING`
     );
 
-    console.log('[INIT] ALL DONE.');
+    console.log('[INIT] Complete. Owner:', process.env.OWNER_USERNAME);
     process.exit(0);
   } catch (err) {
-    console.error('[INIT] ERROR:', err);
+    console.error('[INIT] Error:', err);
     process.exit(1);
   }
 }
