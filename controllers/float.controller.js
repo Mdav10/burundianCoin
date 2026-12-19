@@ -3,10 +3,6 @@ const { logAudit } = require('../utils/audit');
 const { genRef } = require('../utils/helpers');
 const { findAccount, postEntry } = require('../utils/ledger');
 
-// 1) Upload proof image -> store in DB -> return a temporary request token (not yet saved)
-// Actually we keep upload as separate endpoint that stores in memory table? Simpler:
-// We'll accept proof image directly in createFloatRequest via multipart.
-
 async function createFloatRequest(req, res) {
   const client = await pool.connect();
   try {
@@ -96,7 +92,6 @@ async function approveFloatRequest(req, res) {
     const request = fr.rows[0];
     if (request.status !== 'pending') { await client.query('ROLLBACK'); return res.status(400).json({ error: `Already ${request.status}` }); }
 
-    // Find accounts
     const bankAcc = await findAccount(client, 'BUC_BANK_BIF');
     const revenueAcc = await findAccount(client, 'OWNER_REVENUE_BUC');
     const agentCash = await client.query(
@@ -107,7 +102,6 @@ async function approveFloatRequest(req, res) {
     );
     if (agentCash.rowCount === 0 || agentEfloat.rowCount === 0) throw new Error('Agent accounts missing');
 
-    // Check Agent Cash Float has enough BIF to cover amount_bif
     const cashBal = Number(agentCash.rows[0].balance);
     if (cashBal < Number(request.amount_bif)) {
       await client.query('ROLLBACK');
@@ -123,28 +117,28 @@ async function approveFloatRequest(req, res) {
 
     const txRef = request.request_ref;
 
-    // 1) BUC Bank (BIF) increases by amount_bif (asset increase = debit)
+    // 1) BUC Bank (BIF) +amount_bif
     await postEntry(client, {
       ref: txRef, accountId: bankAcc.id, entryType: 'debit',
       amount: request.amount_bif, currency: 'BIF',
       description: `Float purchase ${txRef} deposit to BUC Bank`, createdBy: req.user.id
     });
 
-    // 2) Agent Cash Float (BIF) decreases by amount_bif (asset decrease = credit)
+    // 2) Agent Cash Float (BIF) -amount_bif
     await postEntry(client, {
       ref: txRef, accountId: agentCash.rows[0].id, entryType: 'credit',
       amount: request.amount_bif, currency: 'BIF',
       description: `Float purchase ${txRef} paid from Agent Cash`, createdBy: req.user.id
     });
 
-    // 3) Agent Electronic Float (BUC) increases by float_buc (asset increase = debit)
+    // 3) Agent Electronic Float (BUC) +float_buc
     await postEntry(client, {
       ref: txRef, accountId: agentEfloat.rows[0].id, entryType: 'debit',
       amount: request.float_buc, currency: 'BUC',
       description: `Electronic float credited (${txRef})`, createdBy: req.user.id
     });
 
-    // 4) Owner Revenue (BIF) increases by fee_bif (revenue increase = credit)
+    // 4) Owner Revenue (BIF) +fee_bif
     if (Number(request.fee_bif) > 0) {
       await postEntry(client, {
         ref: txRef, accountId: revenueAcc.id, entryType: 'credit',
