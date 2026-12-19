@@ -56,9 +56,13 @@ async function deposit(req, res) {
     const { ownerShare, agentShare } = splitFee(fee, feeAmt);
     const netCredit = +(amt - feeAmt).toFixed(2);
 
+    // Agent receives physical cash BIF -> Agent Cash Float increases
     await postEntry(client, { ref, accountId: agent.cash.id, entryType: 'debit', amount: amt, currency: 'BIF', description: `Deposit ${ref} cash received`, createdBy: req.user.id });
+    // Customer wallet credited net BUC
     await postEntry(client, { ref, accountId: wallet.id, entryType: 'credit', amount: netCredit, currency: 'BUC', description: `Deposit ${ref} credited`, createdBy: req.user.id });
+    // Fee to Owner Revenue
     await postEntry(client, { ref, accountId: revenueAcc.id, entryType: 'credit', amount: feeAmt, currency: 'BUC', description: `Deposit fee ${ref}`, createdBy: req.user.id });
+    // Agent commission
     if (agentShare > 0) {
       await postEntry(client, { ref, accountId: agent.comm.id, entryType: 'credit', amount: agentShare, currency: 'BUC', description: `Deposit commission ${ref}`, createdBy: req.user.id });
     }
@@ -102,16 +106,21 @@ async function withdraw(req, res) {
 
     const agent = await agentAccounts(client, req.user.id);
     const cashGiven = +(amt - feeAmt).toFixed(2);
-    if (Number(agent.cash.balance) < cashGiven) throw new Error('Agent cash float insufficient');
+    if (Number(agent.cash.balance) < cashGiven) throw new Error(`Agent cash float insufficient (${agent.cash.balance} BIF available, need ${cashGiven} BIF)`);
 
     const revenueAcc = await findAccount(client, 'OWNER_REVENUE_BUC');
     const ref = genRef('WDR');
     const { ownerShare, agentShare } = splitFee(fee, feeAmt);
 
+    // 1) Debit customer wallet
     await postEntry(client, { ref, accountId: wallet.id, entryType: 'debit', amount: amt, currency: 'BUC', description: `Withdraw ${ref}`, createdBy: req.user.id });
+    // 2) Credit agent cash float (asset decrease)
     await postEntry(client, { ref, accountId: agent.cash.id, entryType: 'credit', amount: cashGiven, currency: 'BIF', description: `Cash paid ${ref}`, createdBy: req.user.id });
+    // 3) Debit agent electronic float by cashGiven (agent gets BUC value)
     await postEntry(client, { ref, accountId: agent.efloat.id, entryType: 'debit', amount: cashGiven, currency: 'BUC', description: `Electronic float settlement ${ref}`, createdBy: req.user.id });
+    // 4) Fee revenue to Owner
     await postEntry(client, { ref, accountId: revenueAcc.id, entryType: 'credit', amount: feeAmt, currency: 'BUC', description: `Withdraw fee ${ref}`, createdBy: req.user.id });
+    // 5) Agent commission
     if (agentShare > 0) {
       await postEntry(client, { ref, accountId: agent.comm.id, entryType: 'credit', amount: agentShare, currency: 'BUC', description: `Withdraw commission ${ref}`, createdBy: req.user.id });
     }

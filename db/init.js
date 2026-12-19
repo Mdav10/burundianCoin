@@ -11,6 +11,7 @@ async function run() {
     await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v2.sql'), 'utf8'));
     await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v3.sql'), 'utf8'));
     await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v4.sql'), 'utf8'));
+    await pool.query(fs.readFileSync(path.join(__dirname, 'patch_v5.sql'), 'utf8'));
 
     const passwordHash = await bcrypt.hash(process.env.OWNER_PASSWORD, 10);
     const ownerRes = await pool.query(

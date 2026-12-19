@@ -36,6 +36,30 @@ function badge(status) {
   return `<span class="badge ${map[status] || 'info'}">${status}</span>`;
 }
 
+// Proof URL with auth token? Since <img> can't send Authorization header, we'll fetch blob.
+// Simpler: provide a helper to open proof in a new window with token in query? 
+// We'll use fetch -> blob -> objectURL for images in table.
+
+async function fetchProofBlobUrl(id) {
+  const res = await fetch(`${API}/float/proof/${id}`, {
+    headers: { Authorization: 'Bearer ' + token }
+  });
+  if (!res.ok) return null;
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+async function renderProofCell(id, has_proof) {
+  if (!has_proof) return '-';
+  try {
+    const url = await fetchProofBlobUrl(id);
+    if (!url) return 'No proof';
+    return `<a href="${url}" target="_blank"><img src="${url}" class="proof-thumb" /></a>`;
+  } catch (e) {
+    return 'Proof error';
+  }
+}
+
 // -------- Auth --------
 async function login(username, password) {
   const data = await api('/auth/login', 'POST', { username, password });
@@ -174,47 +198,43 @@ async function renderOwnerTab(tab) {
     const list = await api('/float/requests');
     const pending = list.filter(f => f.status === 'pending');
     const others = list.filter(f => f.status !== 'pending');
+
+    // Build proof cell html for each
+    async function buildRow(f, showActions) {
+      const proofHtml = await renderProofCell(f.id, f.has_proof);
+      return `
+        <tr>
+          <td class="mono">${f.request_ref}</td>
+          <td>${f.agent_name} (${f.agent_code})</td>
+          <td>${fmt(f.amount_bif)}</td>
+          <td>${fmt(f.fee_bif)} (${f.fee_percentage}%)</td>
+          <td><b>${fmt(f.float_buc)}</b></td>
+          <td class="mono">${f.payment_reference}</td>
+          <td>${proofHtml}</td>
+          <td class="mono">${fmtDate(f.created_at)}</td>
+          <td>${showActions ? `<button class="btn-sm" onclick="approveFloat('${f.id}')">Approve</button><button class="btn-sm reject" onclick="rejectFloat('${f.id}')">Reject</button>` : (f.rejection_reason || '-')}</td>
+          ${showActions ? '' : `<td>${badge(f.status)}</td><td class="mono">${fmtDate(f.reviewed_at)}</td>`}
+        </tr>`;
+    }
+
+    let pendingRows = '';
+    for (const f of pending) pendingRows += await buildRow(f, true);
+    let otherRows = '';
+    for (const f of others) otherRows += await buildRow(f, false);
+
     c.innerHTML = `
       <div class="section-title">Pending Float Requests (${pending.length})</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Ref</th><th>Agent</th><th>Amount BIF</th><th>Fee</th><th>Float BUC</th><th>Payment Ref</th><th>Proof</th><th>Created</th><th>Actions</th></tr></thead>
-          <tbody>
-            ${pending.map(f => `
-              <tr>
-                <td class="mono">${f.request_ref}</td>
-                <td>${f.agent_name} (${f.agent_code})</td>
-                <td>${fmt(f.amount_bif)}</td>
-                <td>${fmt(f.fee_bif)} (${f.fee_percentage}%)</td>
-                <td><b>${fmt(f.float_buc)}</b></td>
-                <td class="mono">${f.payment_reference}</td>
-                <td>${f.proof_url ? `<a href="${f.proof_url}" target="_blank"><img src="${f.proof_url}" class="proof-thumb"/></a>` : 'No proof'}</td>
-                <td class="mono">${fmtDate(f.created_at)}</td>
-                <td>
-                  <button class="btn-sm" onclick="approveFloat('${f.id}')">Approve</button>
-                  <button class="btn-sm reject" onclick="rejectFloat('${f.id}')">Reject</button>
-                </td>
-              </tr>`).join('') || '<tr><td colspan="9">No pending requests</td></tr>'}
-          </tbody>
+          <tbody>${pendingRows || '<tr><td colspan="9">No pending requests</td></tr>'}</tbody>
         </table>
       </div>
       <div class="section-title">Processed</div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Ref</th><th>Agent</th><th>Amount</th><th>Float</th><th>Proof</th><th>Status</th><th>Reason</th><th>Reviewed</th></tr></thead>
-          <tbody>
-            ${others.map(f => `
-              <tr>
-                <td class="mono">${f.request_ref}</td>
-                <td>${f.agent_name}</td>
-                <td>${fmt(f.amount_bif)} BIF</td>
-                <td>${fmt(f.float_buc)} BUC</td>
-                <td>${f.proof_url ? `<a href="${f.proof_url}" target="_blank"><img src="${f.proof_url}" class="proof-thumb"/></a>` : '-'}</td>
-                <td>${badge(f.status)}</td>
-                <td>${f.rejection_reason || '-'}</td>
-                <td class="mono">${fmtDate(f.reviewed_at)}</td>
-              </tr>`).join('') || '<tr><td colspan="8">None</td></tr>'}
-          </tbody>
+          <thead><tr><th>Ref</th><th>Agent</th><th>Amount</th><th>Fee</th><th>Float</th><th>Payment Ref</th><th>Proof</th><th>Created</th><th>Reason</th><th>Status</th><th>Reviewed</th></tr></thead>
+          <tbody>${otherRows || '<tr><td colspan="11">None</td></tr>'}</tbody>
         </table>
       </div>
     `;
@@ -571,24 +591,27 @@ async function renderAgentTab(tab) {
     `;
   } else if (tab === 'myfloat') {
     const list = await api('/float/requests/my');
+    let rows = '';
+    for (const f of list) {
+      const proofHtml = await renderProofCell(f.id, f.has_proof);
+      rows += `
+        <tr>
+          <td class="mono">${f.request_ref}</td>
+          <td>${fmt(f.amount_bif)}</td>
+          <td>${fmt(f.fee_bif)}</td>
+          <td>${fmt(f.float_buc)}</td>
+          <td>${proofHtml}</td>
+          <td>${badge(f.status)}</td>
+          <td>${f.rejection_reason || '-'}</td>
+          <td class="mono">${fmtDate(f.created_at)}</td>
+        </tr>`;
+    }
     c.innerHTML = `
       <div class="section-title">My Float Requests</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Ref</th><th>Amount BIF</th><th>Fee</th><th>Float BUC</th><th>Proof</th><th>Status</th><th>Reason</th><th>Created</th></tr></thead>
-          <tbody>
-            ${list.map(f => `
-              <tr>
-                <td class="mono">${f.request_ref}</td>
-                <td>${fmt(f.amount_bif)}</td>
-                <td>${fmt(f.fee_bif)}</td>
-                <td>${fmt(f.float_buc)}</td>
-                <td>${f.proof_url ? `<a href="${f.proof_url}" target="_blank"><img src="${f.proof_url}" class="proof-thumb"/></a>` : '-'}</td>
-                <td>${badge(f.status)}</td>
-                <td>${f.rejection_reason || '-'}</td>
-                <td class="mono">${fmtDate(f.created_at)}</td>
-              </tr>`).join('') || '<tr><td colspan="8">No requests</td></tr>'}
-          </tbody>
+          <tbody>${rows || '<tr><td colspan="8">No requests</td></tr>'}</tbody>
         </table>
       </div>
     `;
@@ -664,23 +687,18 @@ window.submitFloat = async () => {
       return showToast('Payment proof photo is required', true);
     }
     const formData = new FormData();
+    formData.append('amount_bif', $('#bf-amount').value);
+    formData.append('payment_account_id', $('#bf-account').value);
+    formData.append('payment_reference', $('#bf-ref').value);
     formData.append('proof', fileInput.files[0]);
 
-    const uploadRes = await fetch(API + '/float/upload-proof', {
+    const res = await fetch(API + '/float/requests', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token },
       body: formData
     });
-    const uploadData = await uploadRes.json();
-    if (!uploadRes.ok) throw new Error(uploadData.error || 'Upload failed');
-
-    const body = {
-      amount_bif: Number($('#bf-amount').value),
-      payment_account_id: $('#bf-account').value,
-      payment_reference: $('#bf-ref').value,
-      proof_url: uploadData.proof_url
-    };
-    await api('/float/requests', 'POST', body);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to submit float request');
     showToast('Submitted');
     activeTab = 'myfloat';
     renderTabs();
